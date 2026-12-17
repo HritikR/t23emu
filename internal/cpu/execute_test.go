@@ -287,7 +287,9 @@ func TestCPUFullADDFlow(t *testing.T) {
 
 func TestExecuteJ(t *testing.T) {
 	cpu := createTestCPU()
+	cpu.CurrentPC = 0x10000000
 	cpu.PC = 0x10000004
+	cpu.NextPC = 0x10000008
 
 	inst := Instruction{
 		Opcode: OP_J,
@@ -296,14 +298,16 @@ func TestExecuteJ(t *testing.T) {
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x10280000 {
-		t.Fatalf("expected PC 0x10280000, got 0x%08X", cpu.PC)
+	if !cpu.branchTaken || cpu.NextPC != 0x10280000 {
+		t.Fatalf("expected branchTaken=true and NextPC 0x10280000, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 }
 
 func TestExecuteJAL(t *testing.T) {
 	cpu := createTestCPU()
-	cpu.PC = 0x10000008
+	cpu.CurrentPC = 0x10000000
+	cpu.PC = 0x10000004
+	cpu.NextPC = 0x10000008
 
 	inst := Instruction{
 		Opcode: OP_JAL,
@@ -312,8 +316,8 @@ func TestExecuteJAL(t *testing.T) {
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x10280000 {
-		t.Fatalf("expected PC 0x10280000, got 0x%08X", cpu.PC)
+	if !cpu.branchTaken || cpu.NextPC != 0x10280000 {
+		t.Fatalf("expected branchTaken=true and NextPC 0x10280000, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 
 	if cpu.ReadRegister(31) != 0x10000008 {
@@ -333,15 +337,17 @@ func TestExecuteJR(t *testing.T) {
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x00400000 {
-		t.Fatalf("expected PC 0x00400000, got 0x%08X", cpu.PC)
+	if !cpu.branchTaken || cpu.NextPC != 0x00400000 {
+		t.Fatalf("expected branchTaken=true and NextPC 0x00400000, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 }
 
 func TestExecuteBEQ(t *testing.T) {
 	// Case 1: Equal (branch taken)
 	cpu := createTestCPU()
-	cpu.PC = 0x1000
+	cpu.CurrentPC = 0x1000
+	cpu.PC = 0x1004
+	cpu.NextPC = 0x1008
 	cpu.WriteRegister(8, 5)
 	cpu.WriteRegister(9, 5)
 
@@ -349,32 +355,36 @@ func TestExecuteBEQ(t *testing.T) {
 		Opcode:    OP_BEQ,
 		Rs:        8,
 		Rt:        9,
-		Immediate: 4, // 4 instructions forward = 16 bytes
+		Immediate: 3, // delay slot (0x1004) + 3*4 = 0x1010
 	}
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x1010 {
-		t.Fatalf("BEQ taken: expected PC 0x1010, got 0x%08X", cpu.PC)
+	if !cpu.branchTaken || cpu.NextPC != 0x1010 {
+		t.Fatalf("BEQ taken: expected branchTaken=true and NextPC 0x1010, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 
 	// Case 2: Not Equal (branch not taken)
 	cpu = createTestCPU()
-	cpu.PC = 0x1000
+	cpu.CurrentPC = 0x1000
+	cpu.PC = 0x1004
+	cpu.NextPC = 0x1008
 	cpu.WriteRegister(8, 5)
 	cpu.WriteRegister(9, 10)
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x1000 {
-		t.Fatalf("BEQ not taken: expected PC 0x1000, got 0x%08X", cpu.PC)
+	if cpu.branchTaken || cpu.NextPC != 0x1008 {
+		t.Fatalf("BEQ not taken: expected branchTaken=false and NextPC 0x1008, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 }
 
 func TestExecuteBNE(t *testing.T) {
 	// Case 1: Not Equal (branch taken)
 	cpu := createTestCPU()
-	cpu.PC = 0x1000
+	cpu.CurrentPC = 0x1000
+	cpu.PC = 0x1004
+	cpu.NextPC = 0x1008
 	cpu.WriteRegister(8, 5)
 	cpu.WriteRegister(9, 10)
 
@@ -382,25 +392,27 @@ func TestExecuteBNE(t *testing.T) {
 		Opcode:    OP_BNE,
 		Rs:        8,
 		Rt:        9,
-		Immediate: 4,
+		Immediate: 3, // delay slot (0x1004) + 3*4 = 0x1010
 	}
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x1010 {
-		t.Fatalf("BNE taken: expected PC 0x1010, got 0x%08X", cpu.PC)
+	if !cpu.branchTaken || cpu.NextPC != 0x1010 {
+		t.Fatalf("BNE taken: expected branchTaken=true and NextPC 0x1010, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 
 	// Case 2: Equal (branch not taken)
 	cpu = createTestCPU()
-	cpu.PC = 0x1000
+	cpu.CurrentPC = 0x1000
+	cpu.PC = 0x1004
+	cpu.NextPC = 0x1008
 	cpu.WriteRegister(8, 5)
 	cpu.WriteRegister(9, 5)
 
 	cpu.Execute(inst)
 
-	if cpu.PC != 0x1000 {
-		t.Fatalf("BNE not taken: expected PC 0x1000, got 0x%08X", cpu.PC)
+	if cpu.branchTaken || cpu.NextPC != 0x1008 {
+		t.Fatalf("BNE not taken: expected branchTaken=false and NextPC 0x1008, got branchTaken=%v NextPC=0x%08X", cpu.branchTaken, cpu.NextPC)
 	}
 }
 
@@ -858,14 +870,16 @@ func TestCP0CountAdvancesFromCycles(t *testing.T) {
 func TestCP0CompareRaisesTimerInterrupt(t *testing.T) {
 	cpu, ram := createCPUWithRAM()
 	ram.Write32(0, 0)
+	cpu.PC = 0x80000000
+	cpu.NextPC = 0x80000004
 	cpu.Running = true
 	cpu.CP0[CP0_STATUS] = STATUS_IE | CAUSE_IP7
 	cpu.writeCP0(CP0_COUNT, 0, 0)
 	cpu.writeCP0(CP0_COMPARE, 0, 1)
 
-	cpu.Step()
-	cpu.Step()
-	cpu.Step()
+	for i := 0; i < 33; i++ {
+		cpu.Step()
+	}
 
 	if cpu.PC != 0x80000180 {
 		t.Fatalf("expected CP0 timer interrupt vector, got 0x%08X", cpu.PC)
@@ -906,8 +920,8 @@ func TestExternalInterruptWaitsForBranchDelaySlot(t *testing.T) {
 	cpu, ram := createCPUWithRAM()
 	ram.Write32(0, 0x10000001) // beq $zero, $zero, 0x8
 	ram.Write32(4, 0)          // delay slot
-	cpu.PC = 0
-	cpu.NextPC = 4
+	cpu.PC = 0x80000000
+	cpu.NextPC = 0x80000004
 	cpu.CP0[CP0_STATUS] = STATUS_IE | CAUSE_IP2
 	checks := 0
 	cpu.InterruptPending = func() uint32 {
@@ -922,16 +936,17 @@ func TestExternalInterruptWaitsForBranchDelaySlot(t *testing.T) {
 	cpu.Step()
 	cpu.Step()
 
-	if cpu.PC != 8 {
+	if cpu.PC != 0x80000008 {
 		t.Fatalf("expected delay slot to run before interrupt, got PC 0x%08X", cpu.PC)
 	}
 
+	cpu.Cycles = 32
 	cpu.Step()
 
 	if cpu.PC != 0x80000180 {
 		t.Fatalf("expected interrupt after delay slot, got PC 0x%08X", cpu.PC)
 	}
-	if cpu.CP0[CP0_EPC] != 8 {
+	if cpu.CP0[CP0_EPC] != 0x80000008 {
 		t.Fatalf("expected EPC at branch target, got 0x%08X", cpu.CP0[CP0_EPC])
 	}
 	if cpu.CP0[CP0_CAUSE]&CAUSE_BD != 0 {
@@ -995,8 +1010,8 @@ func TestWAITStopsFetchUntilEnabledInterrupt(t *testing.T) {
 func TestWAITTakesEnabledInterrupt(t *testing.T) {
 	cpu, ram := createCPUWithRAM()
 	ram.Write32(0, 0x42000020) // wait
-	cpu.PC = 0
-	cpu.NextPC = 4
+	cpu.PC = 0x80000000
+	cpu.NextPC = 0x80000004
 	cpu.CP0[CP0_STATUS] = STATUS_IE | CAUSE_IP2
 	cpu.Running = true
 
@@ -1011,7 +1026,7 @@ func TestWAITTakesEnabledInterrupt(t *testing.T) {
 	if cpu.PC != 0x80000180 {
 		t.Fatalf("expected interrupt vector 0x80000180, got 0x%08X", cpu.PC)
 	}
-	if cpu.CP0[CP0_EPC] != 4 {
+	if cpu.CP0[CP0_EPC] != 0x80000004 {
 		t.Fatalf("expected EPC at instruction after WAIT, got 0x%08X", cpu.CP0[CP0_EPC])
 	}
 }
@@ -1048,7 +1063,7 @@ func TestWAITWakesWithoutDeliverableInterrupt(t *testing.T) {
 func TestExecuteERET(t *testing.T) {
 	cpu := createTestCPU()
 	cpu.CP0[14] = 0x80001000 // EPC
-	cpu.CP0[12] = 0x00000007 // Status (EXL is bit 1)
+	cpu.CP0[12] = 0x00000003 // Status (IE | EXL)
 
 	// ERET instruction: Opcode=16, Rs=16, Funct=24
 	inst := Instruction{
@@ -1071,6 +1086,8 @@ func TestExecuteERET(t *testing.T) {
 
 func TestExecuteSyscallException(t *testing.T) {
 	cpu := createTestCPU()
+	cpu.CP0[CP0_STATUS] &^= STATUS_BEV
+	cpu.CurrentPC = 0x00400000
 	cpu.PC = 0x00400004
 
 	// Syscall instruction: funct = 12, Opcode = 0
@@ -1092,7 +1109,7 @@ func TestExecuteSyscallException(t *testing.T) {
 		t.Fatalf("expected ExcCode to be 8, got %d", excCode)
 	}
 
-	// EPC should be 0x00400000 (c.PC - 4)
+	// EPC should be 0x00400000 (CurrentPC)
 	if cpu.CP0[14] != 0x00400000 {
 		t.Fatalf("expected EPC to be 0x00400000, got 0x%08X", cpu.CP0[14])
 	}
@@ -1105,6 +1122,8 @@ func TestExecuteSyscallException(t *testing.T) {
 
 func TestExecuteBreakpointException(t *testing.T) {
 	cpu := createTestCPU()
+	cpu.CP0[CP0_STATUS] &^= STATUS_BEV
+	cpu.CurrentPC = 0x00400000
 	cpu.PC = 0x00400004
 
 	// Break instruction: funct = 13, Opcode = 0
@@ -1127,6 +1146,8 @@ func TestExecuteBreakpointException(t *testing.T) {
 
 func TestExecuteRIException(t *testing.T) {
 	cpu := createTestCPU()
+	cpu.CP0[CP0_STATUS] &^= STATUS_BEV
+	cpu.CurrentPC = 0x00400000
 	cpu.PC = 0x00400004
 
 	// Invalid instruction: Opcode = 99 (invalid)
@@ -1148,6 +1169,8 @@ func TestExecuteRIException(t *testing.T) {
 
 func TestExecuteAdEExceptions(t *testing.T) {
 	cpu := createTestCPU() // RAM size is 1024 (0x0 to 0x3FF)
+	cpu.CP0[CP0_STATUS] &^= STATUS_BEV
+	cpu.CurrentPC = 0x00400000
 	cpu.PC = 0x00400004
 
 	// 1. LW Address Error (AdEL)
@@ -1176,6 +1199,7 @@ func TestExecuteAdEExceptions(t *testing.T) {
 
 	// Reset Status EXL so next exception can capture EPC
 	cpu.CP0[12] &= ^uint32(0x2)
+	cpu.CurrentPC = 0x00400000
 	cpu.PC = 0x00400004
 
 	// 2. SW Address Error (AdES)
@@ -1201,6 +1225,7 @@ func TestExecuteAdEExceptions(t *testing.T) {
 
 func TestStepAddressErrorException(t *testing.T) {
 	cpu := createTestCPU()
+	cpu.CP0[CP0_STATUS] &^= STATUS_BEV
 	cpu.PC = 0x99999999 // Completely unmapped fetch PC
 	cpu.Running = true
 
